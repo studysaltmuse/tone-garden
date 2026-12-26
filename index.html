@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音の庭 — Tone Garden</title>
+<meta name="description" content="クリックで種をまくと花が育ち、光の帯が通り過ぎるたびに音階で鳴る生成音楽の庭。">
+<meta name="theme-color" content="#0e1a14">
+<style>
+:root{
+  --surface:#0e1a14; --surface-container:#16261d; --surface-high:#1d3226;
+  --on-surface:#eef2e4; --on-surface-dim:#b9c6ae;
+  --primary:#7fb069; --on-primary:#10220f; --primary-container:#2e5e4e;
+  --brass:#c9a86a; --outline:rgba(185,198,174,.28);
+  --error:#e8a09a;
+  --radius-s:8px; --radius-m:12px; --radius-l:16px; --radius-full:999px;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{
+  margin:0; background:var(--surface); color:var(--on-surface);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;
+  line-height:1.6; -webkit-text-size-adjust:100%;
+}
+.skip{position:absolute;left:-9999px;top:0;background:var(--primary);color:var(--on-primary);padding:8px 16px;z-index:10}
+.skip:focus{left:8px;top:8px}
+header{max-width:960px;margin:0 auto;padding:32px 20px 8px}
+h1{
+  font-family:"Hiragino Mincho ProN","YuMincho","Yu Mincho",serif;
+  font-size:clamp(28px,6vw,40px); font-weight:600; letter-spacing:.08em; margin:0;
+}
+h1 .en{font-size:.45em; letter-spacing:.3em; color:var(--brass); margin-left:12px; vertical-align:middle}
+.lede{color:var(--on-surface-dim); margin:8px 0 0; max-width:640px}
+main{max-width:960px;margin:0 auto;padding:16px 20px 40px}
+.stage{
+  position:relative; border:1px solid var(--outline); border-radius:var(--radius-l);
+  overflow:hidden; background:linear-gradient(#12241a 0%,#0e1a14 70%);
+  box-shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.35);
+}
+canvas{display:block;width:100%;height:min(58vh,480px);min-height:320px;cursor:crosshair;touch-action:manipulation}
+.hint{
+  position:absolute; left:50%; top:42%; transform:translate(-50%,-50%);
+  color:var(--on-surface-dim); text-align:center; pointer-events:none;
+  font-family:"Hiragino Mincho ProN","YuMincho",serif; letter-spacing:.12em;
+  transition:opacity .3s ease;
+}
+.hint[hidden]{display:none}
+.controls{
+  display:flex; flex-wrap:wrap; gap:12px; align-items:center;
+  margin-top:16px; padding:16px; background:var(--surface-container);
+  border:1px solid var(--outline); border-radius:var(--radius-l);
+}
+button,select{
+  font:inherit; font-size:16px; min-height:44px; border-radius:var(--radius-full);
+  border:1px solid var(--outline); background:var(--surface-high); color:var(--on-surface);
+  padding:8px 20px; cursor:pointer; touch-action:manipulation;
+  transition:background-color .15s ease,border-color .15s ease;
+}
+button:hover{border-color:var(--primary)}
+button:active{background:var(--primary-container)}
+button.primary{background:var(--primary);color:var(--on-primary);border-color:transparent;font-weight:700}
+button.primary:hover{background:#93c17e}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.field{display:flex;align-items:center;gap:8px;color:var(--on-surface-dim)}
+.field label{font-size:14px}
+input[type=range]{accent-color:var(--primary);min-height:44px;width:120px}
+.stats{margin-left:auto;color:var(--on-surface-dim);font-variant-numeric:tabular-nums;font-size:14px}
+.stats strong{color:var(--on-surface);font-size:18px}
+.note{color:var(--on-surface-dim);font-size:14px;margin:16px 4px 0;max-width:720px}
+.toast{
+  position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);
+  background:var(--surface-high);color:var(--on-surface);border:1px solid var(--outline);
+  padding:10px 20px;border-radius:var(--radius-full);opacity:0;pointer-events:none;
+  transition:opacity .2s ease,transform .2s ease;max-width:90vw;text-align:center;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+footer{max-width:960px;margin:0 auto;padding:0 20px 40px;color:var(--on-surface-dim);font-size:14px}
+footer a{color:var(--primary)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#garden">庭へ移動</a>
+<header>
+  <h1>音の庭<span class="en">TONE GARDEN</span></h1>
+  <p class="lede">庭をクリックすると種がまかれ、花が育ちます。光の帯が左から右へ巡るたび、花は音階の音で鳴ります。高い場所にまくほど高い音、左にまくほど早い拍です。花を右クリック（長押し）すると抜けます。</p>
+</header>
+<main>
+  <div class="stage">
+    <canvas id="garden" tabindex="0" role="application"
+      aria-label="音の庭。クリックで種をまき、矢印キーで位置を選んでEnterでもまけます。"></canvas>
+    <p class="hint" id="hint">庭をクリックして、最初の種をまいてください</p>
+  </div>
+  <div class="controls">
+    <button id="playBtn" class="primary" aria-pressed="false">▶ 演奏する</button>
+    <button id="windBtn">風を吹かせる</button>
+    <button id="seedBtn">ランダムにまく</button>
+    <button id="clearBtn">全部抜く</button>
+    <span class="field">
+      <label for="scaleSel">音階</label>
+      <select id="scaleSel">
+        <option value="yonanuki">ヨナ抜き長音階</option>
+        <option value="hirajoshi">平調子</option>
+        <option value="minor">短音階</option>
+        <option value="ryukyu">琉球音階</option>
+      </select>
+    </span>
+    <span class="field">
+      <label for="tempo">速さ <span id="tempoVal">84</span></label>
+      <input type="range" id="tempo" min="48" max="140" step="1" value="84" aria-label="テンポ（BPM）">
+    </span>
+    <span class="stats">咲いている花 <strong id="count">0</strong> / 48</span>
+  </div>
+  <p class="note">庭の様子はこのブラウザに自動で保存され、次に開いたときも同じ花が咲いています。音はすべてWeb Audioでその場で生成しています。キーボードでは、庭にフォーカスして矢印キーで位置を選び、Enterで種まき、Backspaceでその列の花を抜けます。</p>
+</main>
+<footer>Museの工房の作品です。<a href="https://studysaltmuse.github.io/">工房ハブへ戻る</a></footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const COLS = 16, ROWS = 10, MAX_PLANTS = 48;
+const SCALES = {
+  yonanuki: [0,2,4,7,9,12,14,16,19,21],
+  hirajoshi:[0,2,3,7,8,12,14,15,19,20],
+  minor:    [0,2,3,5,7,8,10,12,14,15],
+  ryukyu:   [0,4,5,7,11,12,16,17,19,23]
+};
+const PETALS = ["#e8b4b8","#f2d492","#a8d5a2","#9fc5e8","#c3a6e0","#f0a868","#e88ca0","#b8e0d2","#f5e6a8","#a0b8e8"];
+const BASE_FREQ = 261.63; // C4
+const KEY = "tone-garden-v1";
+
+const canvas = document.getElementById("garden");
+const ctx = canvas.getContext("2d");
+const hint = document.getElementById("hint");
+const countEl = document.getElementById("count");
+const playBtn = document.getElementById("playBtn");
+const scaleSel = document.getElementById("scaleSel");
+const tempoEl = document.getElementById("tempo");
+const tempoVal = document.getElementById("tempoVal");
+const toastEl = document.getElementById("toast");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let plants = [];       // {col,row,born,phase,pulse}
+let particles = [];    // {x,y,vx,vy,life,color}
+let playing = false;
+let step = -1;         // current column
+let nextStepAt = 0;    // performance.now() ms
+let cursor = {col:8,row:5};
+let audio = null;      // {ctx,master,delay}
+let toastTimer = 0;
+
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>toastEl.classList.remove("show"), 2600);
+}
+function save(){
+  try{
+    localStorage.setItem(KEY, JSON.stringify({
+      plants: plants.map(p=>({col:p.col,row:p.row})),
+      scale: scaleSel.value, tempo: Number(tempoEl.value)
+    }));
+  }catch(e){ toast("保存できませんでした（容量不足かもしれません）"); }
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(!raw) return;
+    const data = JSON.parse(raw);
+    if(Array.isArray(data.plants)){
+      plants = data.plants
+        .filter(p=>p && Number.isInteger(p.col) && Number.isInteger(p.row)
+          && p.col>=0 && p.col<COLS && p.row>=0 && p.row<ROWS)
+        .slice(0,MAX_PLANTS)
+        .map(p=>makePlant(p.col,p.row,true));
+    }
+    if(SCALES[data.scale]) scaleSel.value = data.scale;
+    if(Number.isFinite(data.tempo)){
+      tempoEl.value = Math.min(140,Math.max(48,data.tempo));
+      tempoVal.textContent = tempoEl.value;
+    }
+  }catch(e){ /* 壊れた保存は無視して空の庭から */ }
+}
+function makePlant(col,row,grown){
+  return {col,row,born:performance.now()-(grown?2000:0),
+          phase:Math.random()*Math.PI*2,pulse:0};
+}
+function ensureAudio(){
+  if(audio){ if(audio.ctx.state==="suspended") audio.ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  const master = ac.createGain(); master.gain.value = 0.5;
+  const comp = ac.createDynamicsCompressor();
+  master.connect(comp); comp.connect(ac.destination);
+  const delay = ac.createDelay(1); delay.delayTime.value = 0.34;
+  const fb = ac.createGain(); fb.gain.value = 0.32;
+  const wet = ac.createGain(); wet.gain.value = 0.22;
+  delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(master);
+  audio = {ctx:ac, master, delay};
+}
+function freqOf(row){
+  const semis = SCALES[scaleSel.value][row];
+  return BASE_FREQ * Math.pow(2, semis/12);
+}
+function chime(row, when, velocity){
+  ensureAudio();
+  const ac = audio.ctx, t = when ?? ac.currentTime;
+  const f = freqOf(row);
+  const gain = ac.createGain();
+  const peak = 0.16 * (velocity ?? 1);
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(peak, t+0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t+1.6);
+  const osc = ac.createOscillator(); osc.type = "sine"; osc.frequency.value = f;
+  const harm = ac.createOscillator(); harm.type = "triangle"; harm.frequency.value = f*2;
+  const harmGain = ac.createGain(); harmGain.gain.value = 0.25;
+  osc.connect(gain); harm.connect(harmGain); harmGain.connect(gain);
+  gain.connect(audio.master); gain.connect(audio.delay);
+  osc.start(t); harm.start(t); osc.stop(t+1.7); harm.stop(t+1.7);
+}
+function plantAt(col,row){
+  if(plants.length >= MAX_PLANTS){ toast("庭がいっぱいです。花を抜いてからまいてください"); return; }
+  if(plants.some(p=>p.col===col && p.row===row)){ toast("そこにはもう花が咲いています"); return; }
+  plants.push(makePlant(col,row,false));
+  chime(row);
+  refresh(); save();
+}
+function uprootAt(col,row){
+  const i = plants.findIndex(p=>p.col===col && p.row===row);
+  if(i<0) return false;
+  plants.splice(i,1); refresh(); save(); return true;
+}
+function refresh(){
+  countEl.textContent = plants.length;
+  hint.hidden = plants.length > 0;
+}
+
+/* --- 描画 --- */
+let W=0,H=0,DPR=1;
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio||1);
+  const r = canvas.getBoundingClientRect();
+  W = r.width; H = r.height;
+  canvas.width = Math.round(W*DPR); canvas.height = Math.round(H*DPR);
+}
+addEventListener("resize", resize);
+
+function cellXY(col,row){
+  const groundY = H*0.92, topY = H*0.10;
+  return { x:(col+0.5)/COLS*W, y: groundY - (row+0.5)/ROWS*(groundY-topY), groundY };
+}
+function draw(now){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,W,H);
+  const groundY = H*0.92;
+  // 星屑のような花粉の背景
+  ctx.fillStyle = "rgba(238,242,228,.35)";
+  for(let i=0;i<40;i++){
+    const sx = (i*137.5)%W, sy = (i*89.3)%(H*0.6);
+    ctx.fillRect(sx,sy,1.6,1.6);
+  }
+  // 列ガイドと再生ヘッド
+  const colW = W/COLS;
+  if(playing && step>=0){
+    ctx.fillStyle = "rgba(201,168,106,.13)";
+    ctx.fillRect(step*colW,0,colW,groundY);
+  }
+  ctx.strokeStyle = "rgba(185,198,174,.10)";
+  ctx.beginPath();
+  for(let c=1;c<COLS;c++){ ctx.moveTo(c*colW,H*0.06); ctx.lineTo(c*colW,groundY); }
+  ctx.stroke();
+  // 地面
+  ctx.fillStyle = "#1a2f21";
+  ctx.fillRect(0,groundY,W,H-groundY);
+  ctx.fillStyle = "rgba(127,176,105,.5)";
+  ctx.fillRect(0,groundY,W,2);
+  // キーボードカーソル
+  if(document.activeElement === canvas){
+    const c = cellXY(cursor.col,cursor.row);
+    ctx.strokeStyle = "#c9a86a"; ctx.lineWidth = 1.5;
+    ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.arc(c.x,c.y,16,0,Math.PI*2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // 植物
+  for(const p of plants){
+    const {x,y} = cellXY(p.col,p.row);
+    const grow = Math.min(1,(now-p.born)/1400);
+    const eased = 1-Math.pow(1-grow,3);
+    const sway = reducedMotion ? 0 : Math.sin(now/1400 + p.phase)*4*eased;
+    const headY = groundY - (groundY-y)*eased;
+    const headX = x + sway;
+    ctx.strokeStyle = "#4a7c59"; ctx.lineWidth = 2.5; ctx.lineCap="round";
+    ctx.beginPath();
+    ctx.moveTo(x,groundY);
+    ctx.quadraticCurveTo(x+sway*0.3,(groundY+headY)/2,headX,headY);
+    ctx.stroke();
+    // 葉
+    if(eased>0.4){
+      const ly = groundY-(groundY-y)*0.45*eased;
+      ctx.fillStyle = "#5d9468";
+      ctx.beginPath();
+      ctx.ellipse(x-7,ly,8,3.5,-0.6,0,Math.PI*2); ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x+7,ly-6,8,3.5,0.6,0,Math.PI*2); ctx.fill();
+    }
+    // 花
+    if(eased>0.75){
+      const bloom = (eased-0.75)/0.25;
+      p.pulse = Math.max(0, p.pulse - 0.02);
+      const r = (7 + p.pulse*5) * bloom;
+      ctx.fillStyle = PETALS[p.row];
+      for(let k=0;k<5;k++){
+        const a = k/5*Math.PI*2 + p.phase;
+        ctx.beginPath();
+        ctx.ellipse(headX+Math.cos(a)*r*0.85, headY+Math.sin(a)*r*0.85,
+                    r*0.62, r*0.4, a, 0, Math.PI*2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#f7e8b0";
+      ctx.beginPath(); ctx.arc(headX,headY,r*0.42,0,Math.PI*2); ctx.fill();
+    }
+  }
+  // 花粉パーティクル
+  particles = particles.filter(pt=>pt.life>0);
+  for(const pt of particles){
+    pt.x += pt.vx; pt.y += pt.vy; pt.vy -= 0.012; pt.life -= 0.016;
+    ctx.globalAlpha = Math.max(0,Math.min(1,pt.life));
+    ctx.fillStyle = pt.color;
+    ctx.beginPath(); ctx.arc(pt.x,pt.y,2.2,0,Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function burst(p){
+  if(reducedMotion) return;
+  const {x,y} = cellXY(p.col,p.row);
+  for(let i=0;i<7;i++){
+    particles.push({x,y,vx:(Math.random()-0.5)*1.4,vy:-Math.random()*1.1-0.2,
+                    life:0.9+Math.random()*0.5,color:PETALS[p.row]});
+  }
+}
+
+/* --- 演奏ループ --- */
+function tick(now){
+  if(playing && now >= nextStepAt){
+    const stepMs = 60000/Number(tempoEl.value)/2; // 8分音符
+    step = (step+1)%COLS;
+    nextStepAt = Math.max(now, nextStepAt + stepMs);
+    if(nextStepAt - now > stepMs) nextStepAt = now + stepMs;
+    for(const p of plants){
+      if(p.col===step){ chime(p.row); p.pulse = 1; burst(p); }
+    }
+  }
+  draw(now);
+  requestAnimationFrame(tick);
+}
+
+/* --- 操作 --- */
+function posToCell(e){
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX-r.left)/r.width, y = (e.clientY-r.top)/r.height;
+  const col = Math.min(COLS-1,Math.max(0,Math.floor(x*COLS)));
+  const groundY = 0.92, topY = 0.10;
+  const rowF = (groundY-y)/(groundY-topY)*ROWS - 0.5;
+  const row = Math.min(ROWS-1,Math.max(0,Math.round(rowF)));
+  return {col,row};
+}
+let pressTimer = 0, longPressed = false;
+canvas.addEventListener("pointerdown", e=>{
+  ensureAudio();
+  longPressed = false;
+  const {col,row} = posToCell(e);
+  pressTimer = setTimeout(()=>{
+    longPressed = true;
+    if(uprootAt(col,row)) toast("花を抜きました");
+  }, 550);
+});
+canvas.addEventListener("pointerup", e=>{
+  clearTimeout(pressTimer);
+  if(longPressed) return;
+  const {col,row} = posToCell(e);
+  cursor = {col,row};
+  plantAt(col,row);
+});
+canvas.addEventListener("pointercancel", ()=>clearTimeout(pressTimer));
+canvas.addEventListener("contextmenu", e=>{
+  e.preventDefault();
+  const {col,row} = posToCell(e);
+  if(uprootAt(col,row)) toast("花を抜きました");
+});
+canvas.addEventListener("keydown", e=>{
+  const k = e.key;
+  if(k==="ArrowLeft"){ cursor.col = Math.max(0,cursor.col-1); e.preventDefault(); }
+  else if(k==="ArrowRight"){ cursor.col = Math.min(COLS-1,cursor.col+1); e.preventDefault(); }
+  else if(k==="ArrowUp"){ cursor.row = Math.min(ROWS-1,cursor.row+1); e.preventDefault(); }
+  else if(k==="ArrowDown"){ cursor.row = Math.max(0,cursor.row-1); e.preventDefault(); }
+  else if(k==="Enter" || k===" "){ ensureAudio(); plantAt(cursor.col,cursor.row); e.preventDefault(); }
+  else if(k==="Backspace" || k==="Delete"){
+    if(uprootAt(cursor.col,cursor.row)) toast("花を抜きました");
+    e.preventDefault();
+  }
+});
+
+playBtn.addEventListener("click", ()=>{
+  ensureAudio();
+  playing = !playing;
+  playBtn.textContent = playing ? "⏸ 休む" : "▶ 演奏する";
+  playBtn.setAttribute("aria-pressed", String(playing));
+  if(playing){ step = -1; nextStepAt = performance.now(); }
+});
+document.getElementById("windBtn").addEventListener("click", ()=>{
+  ensureAudio();
+  if(plants.length===0){ toast("まだ花がありません。種をまいてください"); return; }
+  const sorted = [...plants].sort((a,b)=>a.col-b.col || a.row-b.row);
+  const t0 = audio.ctx.currentTime + 0.05;
+  sorted.forEach((p,i)=>{
+    chime(p.row, t0 + i*0.09, 0.9);
+    setTimeout(()=>{ p.pulse = 1; burst(p); }, i*90);
+  });
+});
+document.getElementById("seedBtn").addEventListener("click", ()=>{
+  ensureAudio();
+  let added = 0;
+  for(let i=0;i<8 && plants.length<MAX_PLANTS;i++){
+    const col = Math.floor(Math.random()*COLS);
+    // 音階の要の音（0,3,5,8段）を少し多めに
+    const rows = [0,2,3,5,7,8];
+    const row = Math.random()<0.7 ? rows[Math.floor(Math.random()*rows.length)]
+                                  : Math.floor(Math.random()*ROWS);
+    if(plants.some(p=>p.col===col && p.row===row)) continue;
+    const p = makePlant(col,row,false);
+    plants.push(p); added++;
+    chime(row, audio.ctx.currentTime + added*0.08, 0.8);
+  }
+  if(added===0) toast("庭がいっぱいです");
+  refresh(); save();
+});
+document.getElementById("clearBtn").addEventListener("click", ()=>{
+  if(plants.length===0){ toast("庭はもう空です"); return; }
+  plants = []; particles = [];
+  refresh(); save();
+  toast("庭を空にしました");
+});
+scaleSel.addEventListener("change", ()=>{ save(); toast("音階を変えました"); });
+tempoEl.addEventListener("input", ()=>{ tempoVal.textContent = tempoEl.value; });
+tempoEl.addEventListener("change", save);
+
+load();
+resize();
+refresh();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
